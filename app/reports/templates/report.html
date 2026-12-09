@@ -1,0 +1,44 @@
+{# Фрагменты шаблона печатной формы #}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="header">
+    <h1>Справка по задачам за период</h1>
+    <p>с {{ period.from }} по {{ period.to }} — сформировано {{ generated_at }}</p>
+  </div>
+  <div class="info-row"><strong>Владелец:</strong> {{ owner.last_name }} {{ owner.first_name }} ({{ owner.login }})</div>
+  <table>
+    <thead>
+      <tr><th>№</th><th>Категория</th><th>Задача</th>
+          <th>Приоритет</th><th>Срок</th><th>План, мин</th>
+          <th>Факт, мин</th><th>Статус</th></tr>
+    </thead>
+    <tbody>
+      {% for t in tasks %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ t.category }}</td>
+        <td>{{ t.title }}</td>
+        <td>{{ t.priority }}</td>
+        <td>{{ t.due_date }}</td>
+        <td class="num">{{ t.estimated }}</td>
+        <td class="num">{{ t.actual }}</td>
+        <td>{{ t.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr class="total-row">
+        <td colspan="5">ИТОГО:</td>
+        <td class="num">{{ total_estimated }}</td>
+        <td class="num">{{ total_actual }}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+</body>
+</html>

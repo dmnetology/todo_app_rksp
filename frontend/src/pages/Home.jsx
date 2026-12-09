@@ -1,13 +1,11 @@
-// src/pages/Home.jsx
-import React from 'react';
+import { Link } from 'react-router-dom';
 
-const Home = () => {
+export default function Home() {
   return (
     <div>
-      <h2>Добро пожаловать в To-Do App!</h2>
-      <p>Ваш персональный помощник для управления задачами.</p>
+      <h1>Система управления задачами</h1>
+      <p>Планируйте личные дела и следите за сроками.</p>
+      <Link to="/tasks">Перейти к списку задач</Link>
     </div>
   );
-};
-
-export default Home;
+}

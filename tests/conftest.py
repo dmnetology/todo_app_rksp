@@ -5,6 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base, get_db
 from app.main import app
+from app.models.role import Role, RoleKind
 
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"
@@ -38,6 +39,14 @@ def db_session():
     Base.metadata.create_all(bind=engine)
 
     db = TestingSessionLocal()
+
+    # Seed справочника ролей — регистрация назначает стартовую роль user.
+    db.add_all([
+        Role(kind=RoleKind.user),
+        Role(kind=RoleKind.organizer),
+        Role(kind=RoleKind.admin),
+    ])
+    db.commit()
 
     try:
         yield db

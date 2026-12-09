@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, Query, status
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.database import get_db
+from app.models.task import TaskPriority
 from app.models.user import User
 from app.schemas.task import (
+    PaginatedTasks,
+    TasksStats,
     TaskCreate,
     TaskRead,
     TaskUpdate,
@@ -12,9 +17,13 @@ from app.schemas.task import (
     TaskEstimateResponse,
 )
 from app.services.task_service import (
+    InvalidSortFieldError,
     create_task,
-    get_tasks,
+    get_completed_by_month,
+    get_tasks_page,
+    get_tasks_stats,
     get_task_by_id,
+    get_top_categories,
     update_task,
     delete_task,
     update_task_status,
@@ -47,39 +56,55 @@ async def create_new_task(
     return await create_task(db, data, current_user)
 
 
-@router.get("", response_model=list[TaskRead])
+@router.get("", response_model=PaginatedTasks)
 def read_tasks(
-    skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=100),
+    page: int = Query(default=1, ge=1, description="Номер страницы (с 1)"),
+    per_page: int = Query(default=10, ge=1, le=100, description="Записей на странице"),
+    # Точные фильтры
     is_completed: bool | None = None,
     category_id: int | None = None,
-    sort_by: str | None = Query(default=None, pattern="^(priority|due_date)$"),
+    priority: TaskPriority | None = None,
+    # Диапазон по сроку выполнения
+    due_after: datetime | None = None,
+    due_before: datetime | None = None,
+    # Поиск по подстроке (регистронезависимый)
+    search: str | None = Query(default=None, min_length=2, max_length=100),
+    # Сортировка (из работы №5)
+    sort_by: str = Query(default="created_at", pattern="^(priority|due_date|created_at|title)$"),
+    sort_order: str = Query(default="asc", pattern="^(asc|desc)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Возвращает список задач текущего пользователя.
+    Комбинированный эндпоинт: фильтры → поиск → метаданные → сортировка → пагинация.
 
-    Поддерживаются:
-    - пагинация через skip и limit;
-    - фильтрация по статусу выполнения;
-    - фильтрация по категории;
-    - сортировка по priority или due_date.
+    - page\per_page — пагинация с метаданными (total, total_pages);
+    - sort_by — поле сортировки из белого списка;
+    - sort_order — направление (asc\desc);
+    - фильтры: is_completed, category_id, priority, due_after\due_before;
+    - search — регистронезависимый поиск по title И description.
 
-    Параметры Query используются для валидации входных значений:
-    - skip не может быть отрицательным;
-    - limit ограничен диапазоном от 1 до 100;
-    - sort_by может быть только priority или due_date.
+    Валидированные Query-параметры дают 422 при некорректных значениях;
+    поле сортировки вне белого списка обрабатывается сервисом как 400.
     """
-    return get_tasks(
-        db=db,
-        user=current_user,
-        skip=skip,
-        limit=limit,
-        is_completed=is_completed,
-        category_id=category_id,
-        sort_by=sort_by,
-    )
+    try:
+        return get_tasks_page(
+            db=db,
+            user=current_user,
+            page=page,
+            per_page=per_page,
+            is_completed=is_completed,
+            category_id=category_id,
+            priority=priority,
+            due_after=due_after,
+            due_before=due_before,
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+    except InvalidSortFieldError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.get("/ai/estimate", response_model=TaskEstimateResponse)
 async def estimate_task_time(
@@ -107,6 +132,32 @@ async def estimate_task_time(
     )
 
     return TaskEstimateResponse(predicted_minutes=predicted_minutes, source=source)
+
+
+@router.get("/stats", response_model=TasksStats)
+def tasks_stats(
+    category_id: int | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Статистика задач пользователя: суммы, среднее, группировки по приоритету и категории."""
+    return get_tasks_stats(db=db, user=current_user, category_id=category_id)
+
+
+@router.get("/report/by-month")
+def report_by_month(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Отчёт: количество выполненных задач по месяцам."""
+    return get_completed_by_month(db=db, user=current_user)
+
+
+@router.get("/report/top-categories")
+def report_top_categories(
+    limit: int = Query(default=5, ge=1, le=20),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Отчёт: топ-N категорий по активности пользователя."""
+    return get_top_categories(db=db, user=current_user, limit=limit)
 
 
 @router.get("/{task_id}", response_model=TaskRead)

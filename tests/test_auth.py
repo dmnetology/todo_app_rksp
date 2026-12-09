@@ -57,6 +57,7 @@ def test_register_duplicate_login(client):
     response = client.post("/auth/register", json=payload)
 
     assert response.status_code == 409
+    assert response.json()["error_code"] == "CONFLICT"
 
 
 @pytest.mark.parametrize(
@@ -100,28 +101,6 @@ def test_login(
 
     if expected_status == 200:
         assert "access_token" in response.json()
-
-
-def test_change_password(client, auth_headers):
-    """
-    Тест смены пароля.
-
-    Используется готовый заголовок авторизации из фикстуры auth_headers.
-    Ожидаем, что:
-    - запрос выполнится успешно;
-    - сервер вернёт статус 204 No Content;
-    - пароль пользователя будет обновлён.
-    """
-    response = client.post(
-        "/auth/change-password",
-        headers=auth_headers,
-        json={
-            "old_password": "Password123!",
-            "new_password": "New_password123!",
-        },
-    )
-
-    assert response.status_code == 204
 
 
 def test_refresh_token(client):

@@ -239,14 +239,16 @@ async def test_import_user_tasks_error(client, auth_headers, db_session):
 def test_export_unauthorized(client):
     """
     Тест: эндпоинт экспорта требует авторизации.
+    Доступ без токена — 401 Unauthorized (контур работ №4–№5, №13).
     """
     response = client.post("/sync/export")
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_import_unauthorized(client):
     """
     Тест: эндпоинт импорта требует авторизации.
+    Доступ без токена — 401 Unauthorized (контур работ №4–№5, №13).
     """
     response = client.get("/sync/import")
-    assert response.status_code == 403
+    assert response.status_code == 401

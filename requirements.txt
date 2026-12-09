@@ -17,3 +17,6 @@ rapidfuzz
 email-validator
 openai
 httpx
+jinja2
+xlsxwriter
+weasyprint

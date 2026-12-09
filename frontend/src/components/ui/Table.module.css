@@ -1,0 +1,15 @@
+/* Table.module.css */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.table th,
+.table td {
+  border-bottom: 1px solid #ddd;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.table th {
+  background: #f4f6f8;
+}

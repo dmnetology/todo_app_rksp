@@ -1,5 +1,7 @@
 import uuid
 
+from datetime import datetime, UTC
+
 import pytest
 
 
@@ -117,16 +119,26 @@ def test_get_tasks(client, auth_headers):
     Тест получения списка задач.
 
     Сценарий:
-    1. Создаём одну задачу.
-    2. Запрашиваем список задач.
-    3. Проверяем, что в ответе ровно одна задача.
+    1. Создаём три задачи с разными приоритетами (две — в одной категории).
+    2. Запрашиваем список с сортировкой по приоритету.
+    3. Проверяем метаданные конверта, порядок high → medium → low
+       и загрузку категории рядом с задачей (joinedload).
     """
-    create_task(client, auth_headers)
+    category_id = create_category(client, auth_headers)
+    create_task(client, auth_headers, category_id=category_id, title="Фоновая задача", priority="low")
+    create_task(client, auth_headers, category_id=category_id, title="Сделать проект", priority="high")
+    create_task(client, auth_headers, title="Подготовить отчет", priority="medium")
 
-    response = client.get("/tasks", headers=auth_headers)
+    response = client.get("/tasks?sort_by=priority", headers=auth_headers)
 
     assert response.status_code == 200
-    assert len(response.json()) == 1
+    data = response.json()
+    assert data["total"] == 3
+    assert data["page"] == 1
+    assert data["per_page"] == 10
+    assert data["total_pages"] == 1
+    assert [t["priority"] for t in data["items"]] == ["high", "medium", "low"]
+    assert data["items"][0]["category"]["id"] == category_id
 
 
 def test_get_task_by_id(client, auth_headers):
@@ -235,11 +247,13 @@ def test_task_not_found(client, auth_headers):
     """
     Тест обработки несуществующей задачи.
 
-    Ожидаем, что запрос к невалидному id вернёт 404 Not Found.
+    Запрос к невалидному id вернёт 404 Not Found
+    в едином формате бизнес-ошибок с error_code.
     """
     response = client.get("/tasks/999", headers=auth_headers)
 
     assert response.status_code == 404
+    assert response.json()["error_code"] == "NOT_FOUND"
 
 
 @pytest.mark.parametrize("title,priority", VALIDATION_ERROR_TEST_DATA)
@@ -291,9 +305,10 @@ def test_filter_tasks_by_status(client, auth_headers, is_completed_param, expect
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == expected_count
+    data = response.json()
+    assert len(data["items"]) == expected_count
     if expected_count > 0:
-        assert response.json()[0]["is_completed"] == expected_status
+        assert data["items"][0]["is_completed"] == expected_status
 
 
 def test_ai_estimate(client, auth_headers):
@@ -499,3 +514,218 @@ def test_ai_estimate_by_user_average(client, auth_headers):
 
     assert response.status_code == 200
     assert response.json()["predicted_minutes"] == 60
+
+
+# --- Серверная фильтрация, поиск, статистика и отчёты (работа №6) ---
+
+
+def test_filter_by_category(client, auth_headers):
+    """
+    Точное совпадение по связи: фильтр category_id возвращает
+    только задачи этой категории пользователя.
+    """
+    category_id = create_category(client, auth_headers)
+    create_task(client, auth_headers, category_id=category_id)
+    create_task(client, auth_headers, title="Без категории")
+
+    response = client.get(f"/tasks?category_id={category_id}", headers=auth_headers)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert data["items"][0]["category_id"] == category_id
+
+
+def test_filter_by_category_without_matches(client, auth_headers):
+    """
+    Фильтр по несуществующей связи возвращает пустую страницу,
+    а не чужие данные — изоляция владельца.
+    """
+    create_task(client, auth_headers)
+
+    response = client.get("/tasks?category_id=999999", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+def test_filter_by_priority(client, auth_headers):
+    """
+    Точное совпадение по перечислению: фильтр priority=high
+    оставляет только высокие приоритеты.
+    """
+    create_task(client, auth_headers, title="Сделать проект", priority="high")
+    create_task(client, auth_headers, title="Подготовить отчет", priority="medium")
+
+    response = client.get("/tasks?priority=high", headers=auth_headers)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["priority"] == "high"
+
+
+def test_filter_by_due_range(client, auth_headers):
+    """
+    Диапазонная фильтрация по сроку выполнения:
+    все элементы страницы лежат в границах due_after..due_before.
+    """
+    client.post(
+        "/tasks",
+        headers=auth_headers,
+        json={
+            "title": "Задача со сроком",
+            "due_date": "2090-01-01T00:00:00",
+            "priority": "high",
+            "estimated_minutes": 30,
+        },
+    )
+    create_task(client, auth_headers, title="Без срока")
+
+    response = client.get(
+        "/tasks?due_after=2089-01-01T00:00:00&due_before=2091-01-01T00:00:00",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["due_date"].startswith("2090-01-01")
+
+
+def test_search_by_title_and_description(client, auth_headers):
+    """
+    Поиск ILIKE по двум текстовым полям через ИЛИ:
+    совпадение в title или description находит задачу.
+    """
+    create_task(client, auth_headers, title="Купить продукты", description="молоко и хлеб")
+    create_task(client, auth_headers, title="Написать отчёт", description=None)
+
+    response = client.get("/tasks?search=продукты", headers=auth_headers)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["title"] == "Купить продукты"
+
+    response = client.get("/tasks?search=молоко", headers=auth_headers)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["title"] == "Купить продукты"
+
+
+def test_sort_order_desc(client, auth_headers):
+    """
+    Параметр sort_order: направление desc возвращает
+    последнюю созданную задачу первой.
+    """
+    create_task(client, auth_headers, title="Первая")
+    create_task(client, auth_headers, title="Вторая")
+
+    response = client.get("/tasks?sort_by=created_at&sort_order=desc", headers=auth_headers)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert items[0]["title"] == "Вторая"
+
+
+def test_tasks_stats(client, auth_headers):
+    """
+    Статистика: счётчики согласуются, суммы и среднее считаются
+    по задачам пользователя, группировки наполнены.
+    """
+    category_id = create_category(client, auth_headers, name="Статистика")
+    created = create_task(
+        client,
+        auth_headers,
+        category_id=category_id,
+        title="Сделать проект",
+        priority="high",
+    )
+    task_id = created.json()["id"]
+    client.patch(
+        f"/tasks/{task_id}/status",
+        headers=auth_headers,
+        json={"is_completed": True, "actual_minutes": 40},
+    )
+    create_task(
+        client,
+        auth_headers,
+        title="Подготовить отчет",
+        priority="medium",
+        estimated_minutes=60,
+    )
+
+    response = client.get("/tasks/stats", headers=auth_headers)
+
+    assert response.status_code == 200
+    stats = response.json()
+    assert stats["total_tasks"] == 2
+    assert stats["completed_tasks"] == 1
+    assert stats["active_tasks"] == 1
+    assert stats["total_tasks"] == stats["completed_tasks"] + stats["active_tasks"]
+    assert stats["completion_rate"] == 0.5
+    assert stats["planned_minutes"] == 180
+    assert stats["actual_minutes"] == 40
+    assert stats["avg_actual_minutes"] == 40
+    assert {row["priority"]: row["count"] for row in stats["by_priority"]} == {
+        "high": 1,
+        "medium": 1,
+    }
+    assert {row["name"]: row["count"] for row in stats["by_category"]}["Статистика"] == 1
+
+
+def test_report_by_month(client, auth_headers):
+    """
+    Отчёт «выполнено по месяцам»: строка текущего месяца
+    содержит только что выполненную задачу (YYYY-MM).
+    """
+    month_before = datetime.now(UTC).strftime("%Y-%m")
+
+    created = create_task(client, auth_headers)
+    task_id = created.json()["id"]
+    client.patch(
+        f"/tasks/{task_id}/status",
+        headers=auth_headers,
+        json={"is_completed": True, "actual_minutes": 30},
+    )
+
+    response = client.get("/tasks/report/by-month", headers=auth_headers)
+    month_after = datetime.now(UTC).strftime("%Y-%m")
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 1
+    assert rows[0]["month"] in {month_before, month_after}
+    assert rows[0]["completed"] == 1
+
+
+def test_report_top_categories(client, auth_headers):
+    """
+    Отчёт «топ категорий»: группы упорядочены по числу задач,
+    вместе с категорией возвращается суммарное фактическое время.
+    """
+    category_1 = create_category(client, auth_headers, name="Учёба")
+    category_2 = create_category(client, auth_headers, name="Спорт")
+
+    task_1 = create_task(client, auth_headers, category_id=category_1, title="Задача 1")
+    create_task(client, auth_headers, category_id=category_1, title="Задача 2")
+    create_task(client, auth_headers, category_id=category_2, title="Задача 3")
+
+    client.patch(
+        f"/tasks/{task_1.json()['id']}/status",
+        headers=auth_headers,
+        json={"is_completed": True, "actual_minutes": 30},
+    )
+
+    response = client.get("/tasks/report/top-categories", headers=auth_headers)
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 2
+    assert rows[0]["name"] == "Учёба"
+    assert rows[0]["tasks"] == 2
+    assert rows[0]["minutes"] == 30
+    assert rows[1]["name"] == "Спорт"

@@ -1,118 +1,46 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+// Login.jsx — вход с возвратом на исходный маршрут (from).
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { Input } from '../components/ui/Input';
+import { Button } from '../components/ui/Button';
 
-const Login = ({ onLogin }) => {
-  const [login, setLogin] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
+export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login } = useAuth();
+  const [form, setForm] = useState({ login: '', password: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const isValidEmail = (value) => {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-  };
+  const from = location.state?.from?.pathname ?? '/tasks';
 
-  const handleSubmit = async (e) => {
+  async function handleSubmit(e) {
     e.preventDefault();
-    setError(null);
-
-    const trimmedLogin = login.trim();
-
-    if (!isValidEmail(trimmedLogin)) {
-      setError('Введите логин в формате email, например user@example.com');
-      return;
-    }
-
-    if (password.length < 6) {
-      setError('Пароль должен содержать не менее 6 символов');
-      return;
-    }
-
+    setError('');
     setLoading(true);
-
     try {
-      const response = await fetch('http://localhost:8000/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          login: trimmedLogin,
-          password,
-        }),
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => null);
-        throw new Error(errData?.detail || `Ошибка HTTP: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      localStorage.setItem('access_token', data.access_token);
-      localStorage.setItem('refresh_token', data.refresh_token);
-
-      if (onLogin) onLogin();
-
-      navigate('/list');
+      await login(form.login, form.password);
+      navigate(from, { replace: true });
     } catch (err) {
-      setError(err.message);
+      setError(err.body?.detail ?? 'Ошибка входа'); // 401 — «Incorrect login or password»
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   return (
-    <main>
-      <h1>Вход</h1>
-
-      <form onSubmit={handleSubmit} aria-describedby={error ? 'login-error' : undefined}>
-        <div>
-          <label htmlFor="login">Email</label>
-          <input
-            id="login"
-            name="login"
-            type="email"
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-            autoComplete="username"
-            required
-            placeholder="user@example.com"
-          />
-          <small>
-            В качестве логина используйте email, указанный при регистрации.
-          </small>
-        </div>
-
-        <div>
-          <label htmlFor="password">Пароль</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-            minLength={6}
-          />
-          <small>
-            Минимальная длина пароля — 6 символов.
-          </small>
-        </div>
-
-        <button type="submit" disabled={loading}>
-          {loading ? 'Вход...' : 'Войти'}
-        </button>
+    <div className="auth-page">
+      <h1>Вход в систему</h1>
+      {error && <div className="error-message">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <Input label="Логин (электронная почта)" type="email" value={form.login}
+          onChange={(value) => setForm({ ...form, login: value })} required />
+        <Input label="Пароль" type="password" value={form.password}
+          onChange={(value) => setForm({ ...form, password: value })} required />
+        <Button type="submit" disabled={loading}>{loading ? 'Вход...' : 'Войти'}</Button>
       </form>
-
-      {error && (
-        <p id="login-error" role="alert" aria-live="assertive" style={{ color: 'red' }}>
-          {error}
-        </p>
-      )}
-    </main>
+      <p>Нет учётной записи? <Link to="/register">Зарегистрироваться</Link></p>
+    </div>
   );
-};
-
-export default Login;
+}

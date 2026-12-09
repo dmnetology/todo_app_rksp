@@ -124,3 +124,4 @@ def test_create_duplicate_category(client, auth_headers):
     response = client.post("/categories", headers=auth_headers, json=payload)
 
     assert response.status_code == 409
+    assert response.json()["error_code"] == "CONFLICT"

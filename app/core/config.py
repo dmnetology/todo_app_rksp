@@ -17,12 +17,11 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "To-Do App"
     DATABASE_URL: str # Значение обязательно должно быть задано в переменных окружения или в файле .env
 
-    SECRET_KEY: str # Секретный ключ для подписи JWT-токенов
-    ALGORITHM: str = "HS256" # Алгоритм шифрования/подписи JWT-токенов
-
+    SECRET_KEY: str                       # Секретный ключ для подписи JWT-токенов
+    ALGORITHM: str = "HS256"              # Алгоритм подписи JWT-токенов
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30 # Время жизни access-токена в минутах
-    REFRESH_TOKEN_EXPIRE_MINUTES: int = 10080 # Время жизни refresh-токена в минутах
-    
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7    # Время жизни refresh-токена в днях
+
     OPENROUTER_API_KEY: str | None = None # API ключ к openrouter ai
     DEEPSEEK_MODEL: str | None = None # модель
 

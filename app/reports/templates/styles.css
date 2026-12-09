@@ -1,0 +1,46 @@
+/* Стили печатной формы «Справка по задачам за период» */
+body {
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 12px;
+  color: #222;
+  margin: 24px;
+}
+
+.header h1 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.header p {
+  color: #555;
+  margin: 0 0 16px;
+}
+
+.info-row {
+  margin-bottom: 16px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border: 1px solid #999;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+thead th {
+  background: #d9e1f2;
+}
+
+td.num {
+  text-align: right;
+}
+
+.total-row td {
+  font-weight: bold;
+  background: #f2f2f2;
+}

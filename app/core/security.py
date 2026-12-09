@@ -1,112 +1,43 @@
-# Безопасность проекта
+from datetime import datetime, timedelta
 
-from datetime import datetime, timedelta, timezone
-
-from jose import jwt, JWTError
+from jose import jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
 
-
+# Хэширование паролей — bcrypt (слайд 6): соль автоматически,
+# вычисление медленное по дизайну, стоимость адаптивна.
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """
-    Проверяет, совпадает ли обычный пароль с сохранённым хэшем.
+def hash_password(password: str) -> str:
+    """Хэш пароля для хранения (hashed_password модели работы №3)."""
+    return pwd_context.hash(password)
 
-    Используется при входе пользователя в систему:
-    - пользователь вводит пароль;
-    - сервер берёт хэш из базы данных;
-    - функция сравнивает их и возвращает True или False.
-    """
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Проверка пароля против хэша при логине."""
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def get_password_hash(password: str) -> str:
-    """
-    Создаёт хэш пароля.
-
-    Функция используется при регистрации пользователя
-    и при смене пароля.
-
-    В базе данных нельзя хранить пароль в открытом виде,
-    поэтому сохраняется только его хэш.
-    """
-    return pwd_context.hash(password)
-
-def create_token(subject: str, expires_minutes: int, token_type: str) -> str:
-    """
-    Создаётся JWT-токен.
-
-    Параметры:
-    - subject — идентификатор пользователя;
-    - expires_minutes — срок жизни токена в минутах;
-    - token_type — тип токена, например "access" или "refresh".
-
-    В payload добавляются:
-    - sub — субъект токена;
-    - exp — время истечения срока действия;
-    - type — тип токена (bearer).
-    """
-    expire = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
-    payload = {
-        "sub": subject,
-        "exp": expire,
-        "type": token_type,
-    }
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM,
-    )
+def create_access_token(login: str, role: str) -> str:
+    """Access-токен: sub — логин (адрес электронной почты, ФТ 1),
+    role — вид роли справочника; срок — Settings."""
+    expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    payload = {"sub": login, "role": role, "exp": expire}
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_access_token(subject: str) -> str:
-    """
-    Создаёт access-токен.
-
-    Access-токен обычно живёт недолго и используется
-    для доступа к защищённым endpoint.
-    """
-    return create_token(
-        subject=subject,
-        expires_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-        token_type="access",
-    )
+def create_refresh_token(login: str) -> str:
+    """Refresh-токен (контур работ №4–№5): долгий, без роли."""
+    expire = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    payload = {"sub": login, "type": "refresh", "exp": expire}
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_refresh_token(subject: str) -> str:
-    """
-    Создаёт refresh-токен.
-
-    Refresh-токен живёт дольше, чем access-токен,
-    и нужен для получения новой пары токенов
-    без повторного ввода логина и пароля.
-    """
-    return create_token(
-        subject=subject,
-        expires_minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES,
-        token_type="refresh",
-    )
-
-
-def decode_token(token: str) -> dict:
-    """
-    Декодирует JWT-токен и возвращает его payload.
-
-    Если токен повреждён, подписан неверно или истёк,
-    библиотека python-jose выбросит JWTError.
-
-    В таком случае мы преобразуем её в ValueError,
-    чтобы верхний уровень приложения мог обрабатывать ошибку
-    в более общем виде.
-    """
+def decode_token(token: str) -> dict | None:
+    """Валидная подпись и срок — payload; иначе None."""
     try:
-        return jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-        )
-    except JWTError as exc:
-        raise ValueError("Invalid token") from exc
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except jwt.JWTError:
+        return None

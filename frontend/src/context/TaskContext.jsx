@@ -1,108 +1,36 @@
-import React, {
-  createContext,
-  useState,
-  useEffect,
-  useContext,
-  useCallback,
-} from 'react';
+import { createContext, useContext, useState, useCallback } from 'react';
+import { tasksApi } from '../api/tasks';
 
-const TaskContext = createContext();
+const TaskContext = createContext(null);
 
-export const TaskProvider = ({ children }) => {
+export function TaskProvider({ children }) {
   const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [favorites, setFavorites] = useState(() => {
-    const savedFavorites = localStorage.getItem('favorites');
-    return savedFavorites ? JSON.parse(savedFavorites) : [];
-  });
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
 
-  const getToken = useCallback(() => localStorage.getItem('access_token'), []);
-
-  const fetchTasks = useCallback(async () => {
+  // Разбор конверта работы №5: список — из data.items,
+  // метаданные — для пагинации страницы.
+  const loadTasks = useCallback(async (params = {}) => {
+    setLoading(true);
     try {
-      setLoading(true);
-      setError(null);
-
-      const token = getToken();
-
-      if (!token) {
-        setTasks([]);
-        setLoading(false);
-        return;
-      }
-
-      const response = await fetch('http://localhost:8000/tasks', {
-        cache: 'no-store',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error(`Ошибка HTTP: ${response.status}`);
-      }
-
-      const data = await response.json();
-      setTasks(data);
-    } catch (err) {
-      setError(err.message);
-      setTasks([]);
+      const data = await tasksApi.getAll(params);
+      setTasks(data.items);
+      setTotal(data.total);
+      return data; // метаданные (page, total_pages) — странице списка
     } finally {
       setLoading(false);
     }
-  }, [getToken]);
-
-  useEffect(() => {
-    fetchTasks();
-  }, [fetchTasks]);
-
-  useEffect(() => {
-    localStorage.setItem('favorites', JSON.stringify(favorites));
-  }, [favorites]);
-
-  const addTaskToFavorites = useCallback((taskId) => {
-    setFavorites((prevFavorites) => {
-      if (!prevFavorites.includes(taskId)) {
-        return [...prevFavorites, taskId];
-      }
-      return prevFavorites;
-    });
-  }, []);
-
-  const removeTaskFromFavorites = useCallback((taskId) => {
-    setFavorites((prevFavorites) => prevFavorites.filter((id) => id !== taskId));
-  }, []);
-
-  const isFavorite = useCallback(
-    (taskId) => favorites.includes(taskId),
-    [favorites]
-  );
-
-  const clearTasks = useCallback(() => {
-    setTasks([]);
-    setLoading(false);
-    setError(null);
   }, []);
 
   return (
-    <TaskContext.Provider
-      value={{
-        tasks,
-        loading,
-        error,
-        favorites,
-        addTaskToFavorites,
-        removeTaskFromFavorites,
-        isFavorite,
-        fetchTasks,
-        clearTasks,
-      }}
-    >
+    <TaskContext.Provider value={{ tasks, total, loading, loadTasks }}>
       {children}
     </TaskContext.Provider>
   );
-};
+}
 
-export const useTasks = () => useContext(TaskContext);
+export function useTaskList() {
+  const context = useContext(TaskContext);
+  if (!context) throw new Error('useTaskList вне TaskProvider');
+  return context;
+}

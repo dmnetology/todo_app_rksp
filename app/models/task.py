@@ -5,6 +5,7 @@ from sqlalchemy import (
     String,
     Text,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     DateTime,
     Integer,
@@ -18,9 +19,6 @@ from app.db.database import Base
 class TaskPriority(str, Enum):
     """
     Перечисление возможных приоритетов задачи.
-
-    Наследование от Enum делает класс полноценным перечислением,
-    где можно заранее ограничить набор допустимых значений.
 
     Допустимые значения:
     - low — низкий приоритет;
@@ -39,13 +37,6 @@ class Task(Base):
 
     Этот класс описывает таблицу tasks в базе данных.
     Каждая запись в таблице tasks — это отдельная задача.
-
-    Задача:
-    - принадлежит конкретному пользователю;
-    - может иметь категорию;
-    - может иметь приоритет;
-    - может иметь срок выполнения;
-    - может быть выполненной или невыполненной.
     """
 
     __tablename__ = "tasks"
@@ -88,5 +79,20 @@ class Task(Base):
         nullable=True,
     )
 
+    # Ограничения длительностей — CHECK из SQL-схемы работы №2 (значения > 0).
+    __table_args__ = (
+        CheckConstraint(
+            "estimated_minutes IS NULL OR estimated_minutes > 0",
+            name="ck_tasks_estimated_minutes",
+        ),
+        CheckConstraint(
+            "actual_minutes IS NULL OR actual_minutes > 0",
+            name="ck_tasks_actual_minutes",
+        ),
+    )
+
     owner = relationship("User", back_populates="tasks")
     category = relationship("Category", back_populates="tasks")
+
+    # Поручения задачи (совместное выполнение — ER работы №2).
+    assignments = relationship("Assignment", back_populates="task")

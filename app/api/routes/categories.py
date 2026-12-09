@@ -1,9 +1,10 @@
 # /app/api/routes/categories.py
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.exceptions import ConflictError, NotFoundError
 from app.db.database import get_db
 from app.models.category import Category
 from app.models.user import User
@@ -35,10 +36,8 @@ def create_category(
     ).first()
 
     if existing_category:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Category already exists",
-        )
+        # обработчик (А.5) вернёт 409 {detail, error_code, field}
+        raise ConflictError("name", "Category already exists")
 
     category = Category(name=data.name, user_id=current_user.id)
 
@@ -81,10 +80,7 @@ def update_category(
     ).first()
 
     if not category:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found",
-        )
+        raise NotFoundError("Category", category_id)
 
     category.name = data.name
 
@@ -111,10 +107,7 @@ def delete_category(
     ).first()
 
     if not category:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found",
-        )
+        raise NotFoundError("Category", category_id)
 
     db.delete(category)
     db.commit()

@@ -1,294 +1,141 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useTasks } from '../context/TaskContext';
-import './List.css';
+// List.jsx — состояние и эффект; разметка собирает А.3–А.5 (листинги работы №9).
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useTaskList } from '../context/TaskContext';
+import { categoriesApi } from '../api/categories';
+import { useDebounce } from '../hooks/useDebounce';
+import { FiltersPanel } from '../components/list/FiltersPanel';
+import { ActiveFilters } from '../components/list/ActiveFilters';
+import { SortableHeader } from '../components/list/SortableHeader';
+import { Table } from '../components/ui/Table';
+import { Button } from '../components/ui/Button';
 
-const formatDate = (value) => {
-  if (!value) return '—';
-  const date = new Date(value);
-  return isNaN(date.getTime()) ? '—' : date.toLocaleString('ru-RU');
+const EMPTY_FILTERS = {
+  search: '',
+  is_completed: '',
+  category_id: '',
+  priority: '',
+  due_after: '',
+  due_before: '',
 };
 
-const List = () => {
-  const {
-    tasks,
-    loading,
-    error,
-    addTaskToFavorites,
-    removeTaskFromFavorites,
-    isFavorite,
-  } = useTasks();
+export default function List() {
+  const { tasks, loading, loadTasks } = useTaskList();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sort, setSort] = useState({ by: 'created_at', order: 'asc' });
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [error, setError] = useState(null);
+  const [categories, setCategories] = useState([]);
 
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('title');
-  const [sortOrder, setSortOrder] = useState('asc');
+  // Инициализация фильтров из URL (shareable state — ссылка с фильтрами).
+  const [filters, setFilters] = useState(() => {
+    const initial = { ...EMPTY_FILTERS };
+    Object.keys(EMPTY_FILTERS).forEach((key) => {
+      const value = searchParams.get(key);
+      if (value !== null) initial[key] = value;
+    });
+    return initial;
+  });
+  const debouncedSearch = useDebounce(filters.search, 500); // слайд 5
 
-  const categories = useMemo(() => {
-    const unique = new Map();
-
-    tasks.forEach((task) => {
-      if (task.category?.id && task.category?.name) {
-        unique.set(String(task.category.id), task.category.name);
-      } else if (task.category_id) {
-        unique.set(String(task.category_id), `Категория ${task.category_id}`);
+  // URL отражает состояние фильтров (доля ссылки — shareable state).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== '' && value !== undefined) params.set(key, String(value));
+    });
+    Object.entries(sort).forEach(([key, value]) => {
+      if (!(key === 'by' && value === 'created_at') && !(key === 'order' && value === 'asc')) {
+        params.set(key === 'by' ? 'sort_by' : 'sort_order', String(value));
       }
     });
+    setSearchParams(params);
+  }, [filters, sort]);
 
-    return Array.from(unique.entries()).map(([id, name]) => ({ id, name }));
-  }, [tasks]);
+  // Эффект загрузки: фильтры, debounce-поиск, пагинация и сортировка.
+  useEffect(() => {
+    categoriesApi.getAll().then(setCategories);
+  }, []);
 
-  const filteredAndSortedTasks = useMemo(() => {
-    let result = [...tasks];
+  useEffect(() => {
+    setError(null);
+    loadTasks({
+      page,
+      per_page: 10,
+      sort_by: sort.by,
+      sort_order: sort.order,
+      // Подстрока короче 2 символов не отправляется (min_length=2 работы №6).
+      search: debouncedSearch.trim().length >= 2 ? debouncedSearch.trim() : undefined,
+      is_completed: filters.is_completed === '' ? undefined : filters.is_completed,
+      category_id: filters.category_id || undefined,
+      priority: filters.priority || undefined,
+      due_after: filters.due_after ? filters.due_after + 'T00:00:00' : undefined,
+      due_before: filters.due_before ? filters.due_before + 'T23:59:59' : undefined,
+    })
+      .then((data) => {
+        setTotal(data.total);
+        setTotalPages(data.total_pages);
+      })
+      .catch((e) => setError(e.body?.detail ?? 'Нет соединения с сервером'));
+  }, [page, sort, filters, debouncedSearch]);
 
-    if (categoryFilter !== 'all') {
-      result = result.filter((task) => {
-        const taskCategoryId = task.category?.id ?? task.category_id;
-        return String(taskCategoryId) === String(categoryFilter);
-      });
-    }
-
-    if (statusFilter !== 'all') {
-      if (statusFilter === 'completed') {
-        result = result.filter((task) => task.is_completed);
-      } else if (statusFilter === 'active') {
-        result = result.filter((task) => !task.is_completed);
-      }
-    }
-
-    result.sort((a, b) => {
-      let valueA;
-      let valueB;
-
-      switch (sortBy) {
-        case 'title':
-          valueA = a.title || '';
-          valueB = b.title || '';
-          return sortOrder === 'asc'
-            ? valueA.localeCompare(valueB, 'ru')
-            : valueB.localeCompare(valueA, 'ru');
-
-        case 'status':
-          valueA = a.is_completed ? 1 : 0;
-          valueB = b.is_completed ? 1 : 0;
-          return sortOrder === 'asc' ? valueA - valueB : valueB - valueA;
-
-        case 'estimated_minutes':
-          valueA = a.estimated_minutes ?? 0;
-          valueB = b.estimated_minutes ?? 0;
-          return sortOrder === 'asc' ? valueA - valueB : valueB - valueA;
-
-        case 'actual_minutes':
-          valueA = a.actual_minutes ?? 0;
-          valueB = b.actual_minutes ?? 0;
-          return sortOrder === 'asc' ? valueA - valueB : valueB - valueA;
-
-        default:
-          return 0;
-      }
-    });
-
-    return result;
-  }, [tasks, categoryFilter, statusFilter, sortBy, sortOrder]);
-
-  if (loading) {
-    return (
-      <main aria-busy="true">
-        <p role="status">Загрузка задач...</p>
-      </main>
+  // Изменение фильтров или сортировки — сброс пагинации (слайд 6).
+  function setFiltersWithReset(next) {
+    setFilters(prev => ({ ...prev, ...next })); // без прямой мутации
+    setPage(1);
+  }
+  function handleSort(field) {
+    setSort(prev =>
+      prev.by === field
+        ? { by: field, order: prev.order === 'asc' ? 'desc' : 'asc' }
+        : { by: field, order: 'asc' }
     );
+    setPage(1);
+  }
+  function resetAll() {
+    setFilters(EMPTY_FILTERS);
+    setSort({ by: 'created_at', order: 'asc' });
+    setPage(1);
   }
 
-  if (error) {
-    return (
-      <main>
-        <p role="alert" style={{ color: 'red' }}>
-          Ошибка при загрузке задач: {error}
-        </p>
-      </main>
-    );
-  }
+  const columns = [
+    {
+      key: 'priority',
+      header: <SortableHeader field="priority" title="Приоритет" currentSort={sort} onSort={handleSort} />,
+    },
+    { key: 'category', header: 'Категория', render: (row) => (row.category ? row.category.name : '—') },
+    { key: 'title', header: 'Название' },
+    { key: 'due_date', header: 'Срок' },
+    { key: 'is_completed', header: 'Статус', render: (row) => (row.is_completed ? 'Выполнена' : 'Активна') },
+  ];
 
   return (
-    <main>
-      <h1>Список задач</h1>
-
-      <div
-        style={{
-          display: 'flex',
-          gap: '12px',
-          flexWrap: 'wrap',
-          marginBottom: '20px',
-        }}
-        aria-label="Фильтры и сортировка задач"
-      >
-        <div>
-          <label htmlFor="category-filter">Категория:</label>
-          <select
-            id="category-filter"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-          >
-            <option value="all">Все</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
+    <div>
+      <h1>Задачи</h1>
+      <Link to="/tasks/new"><Button>Добавить задачу</Button></Link>
+      {error && <div className="error-message">{error}</div>}
+      <FiltersPanel filters={filters} categories={categories} onChange={setFiltersWithReset} onReset={resetAll} />
+      <ActiveFilters filters={filters} sort={sort} onRemove={(key) => setFiltersWithReset({ [key]: EMPTY_FILTERS[key] })} onClearAll={resetAll} />
+      {loading ? (
+        <div className="spinner">Загрузка...</div>
+      ) : total === 0 ? (
+        <div className="empty-state">
+          <p>Задачи не найдены</p>
+          <p>Измените параметры фильтра или сбросьте их.</p>
+          <Button onClick={resetAll}>Сбросить фильтры</Button>
         </div>
-
-        <div>
-          <label htmlFor="status-filter">Статус:</label>
-          <select
-            id="status-filter"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">Все</option>
-            <option value="completed">Выполненные</option>
-            <option value="active">Не выполненные</option>
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="sort-by">Сортировка:</label>
-          <select
-            id="sort-by"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-          >
-            <option value="title">По названию</option>
-            <option value="status">По статусу</option>
-            <option value="estimated_minutes">По ожидаемому времени</option>
-            <option value="actual_minutes">По фактическому времени</option>
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="sort-order">Порядок:</label>
-          <select
-            id="sort-order"
-            value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value)}
-          >
-            <option value="asc">По возрастанию</option>
-            <option value="desc">По убыванию</option>
-          </select>
-        </div>
-      </div>
-
-      {filteredAndSortedTasks.length === 0 ? (
-        <p>Задач не найдено.</p>
       ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <caption style={{ textAlign: 'left', marginBottom: '8px' }}>
-            Таблица задач
-          </caption>
-          <thead>
-            <tr style={{ backgroundColor: '#f2f2f2' }}>
-              <th scope="col" style={thStyle}>ID</th>
-              <th scope="col" style={thStyle}>Название</th>
-              <th scope="col" style={thStyle}>Описание</th>
-              <th scope="col" style={thStyle}>Статус</th>
-              <th scope="col" style={thStyle}>Приоритет</th>
-              <th scope="col" style={thStyle}>План</th>
-              <th scope="col" style={thStyle}>Создана</th>
-              <th scope="col" style={thStyle}>Выполнена</th>
-              <th scope="col" style={thStyle}>Ожидаемое время</th>
-              <th scope="col" style={thStyle}>Фактическое время</th>
-              <th scope="col" style={thStyle}>Категория</th>
-              <th scope="col" style={thStyle}>Избранное</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredAndSortedTasks.map((task) => {
-              const completed = !!task.is_completed;
-              const favorite = isFavorite(task.id);
-              const favoriteLabel = favorite
-                ? `Убрать задачу "${task.title}" из избранного`
-                : `Добавить задачу "${task.title}" в избранное`;
-
-              return (
-                <tr
-                  key={task.id}
-                  style={{ backgroundColor: completed ? '#e8f8e8' : '#fff3cd' }}
-                >
-                  <td style={tdStyle}>{task.id}</td>
-
-                  <td style={tdStyle}>
-                    <Link to={`/list/${task.id}`}>
-                      {task.title || `Задача ${task.id}`}
-                    </Link>
-                  </td>
-
-                  <td style={tdStyle}>{task.description || '—'}</td>
-
-                  <td style={tdStyle}>
-                    <span
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        color: 'white',
-                        backgroundColor: completed ? '#28a745' : '#dc3545',
-                      }}
-                    >
-                      {completed ? 'Выполнена' : 'Не выполнена'}
-                    </span>
-                  </td>
-
-                  <td style={tdStyle}>{task.priority || '—'}</td>
-
-                  <td style={tdStyle}>{formatDate(task.due_date)}</td>
-
-                  <td style={tdStyle}>{formatDate(task.created_at)}</td>
-
-                  <td style={tdStyle}>{formatDate(task.completed_at)}</td>
-
-                  <td style={tdStyle}>{task.estimated_minutes ?? '—'} мин.</td>
-
-                  <td style={tdStyle}>{task.actual_minutes ?? '—'} мин.</td>
-
-                  <td style={tdStyle}>
-                    {task.category?.name || task.category_id || '—'}
-                  </td>
-
-                  <td style={tdStyle}>
-                    <label htmlFor={`favorite-${task.id}`} className="toggle-switch">
-                      <input
-                        id={`favorite-${task.id}`}
-                        type="checkbox"
-                        checked={favorite}
-                        onChange={() =>
-                          favorite
-                            ? removeTaskFromFavorites(task.id)
-                            : addTaskToFavorites(task.id)
-                        }
-                        aria-label={favoriteLabel}
-                      />
-                      <span className="toggle-slider" aria-hidden="true"></span>
-                    </label>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <>
+          <Table columns={columns} data={tasks} />
+          <div className="pagination">
+            <Button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>Назад</Button>
+            <span>Страница {page} из {totalPages} (всего {total})</span>
+            <Button onClick={() => setPage((p) => p + 1)} disabled={page === totalPages}>Вперед</Button>
+          </div>
+        </>
       )}
-    </main>
+    </div>
   );
-};
-
-const thStyle = {
-  border: '1px solid #ccc',
-  padding: '8px',
-  textAlign: 'left',
-};
-
-const tdStyle = {
-  border: '1px solid #ccc',
-  padding: '8px',
-  verticalAlign: 'top',
-};
-
-export default List;
+}

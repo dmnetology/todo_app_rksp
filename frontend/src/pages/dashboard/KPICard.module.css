@@ -1,0 +1,17 @@
+/* KPICard.module.css */
+.card {
+  border: 1px solid #dde3ea;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: #fbfcfe;
+}
+.title {
+  font-size: 0.9rem;
+  color: #5f6b7a;
+}
+.value {
+  font-size: 1.6rem;
+  font-weight: 600;
+  margin-top: 0.25rem;
+  color: #17222e;
+}

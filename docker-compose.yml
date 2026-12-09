@@ -4,7 +4,7 @@ services:
     container_name: todo_postgres
     restart: always
     environment:
-      POSTGRES_DB: todo_db
+      POSTGRES_DB: task_tracker_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
@@ -20,8 +20,10 @@ services:
     restart: always
     env_file:
       - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/task_tracker_db
     ports:
-      - "8000:8000"
+      - "8009:8000"
     volumes:
       - .:/app
     networks:

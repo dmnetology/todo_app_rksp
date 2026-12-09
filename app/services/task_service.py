@@ -1,13 +1,28 @@
 from datetime import datetime, UTC
 
-from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, or_
+from sqlalchemy.orm import Session, joinedload
 
+from app.core.exceptions import NotFoundError
 from app.models.category import Category
-from app.models.task import Task
+from app.models.task import Task, TaskPriority
 from app.models.user import User
 from app.schemas.task import TaskCreate, TaskUpdate, TaskStatusUpdate
 from app.services.ai_service import predict_task_duration
+
+# Белый список полей сортировки: защита от SQL-инъекций (слайд 13)
+ALLOWED_SORT_FIELDS = frozenset({"priority", "due_date", "created_at", "title"})
+
+# Правильный порядок приоритетов: high → medium → low
+PRIORITY_RANK = {
+    TaskPriority.high: 0,
+    TaskPriority.medium: 1,
+    TaskPriority.low: 2,
+}
+
+
+class InvalidSortFieldError(ValueError):
+    """Поле сортировки вне белого списка."""
 
 
 def validate_category_owner(
@@ -32,10 +47,7 @@ def validate_category_owner(
     ).first()
 
     if not category:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found",
-        )
+        raise NotFoundError("Category", category_id)  # обработчик (А.5) вернёт 404 {detail, error_code}
 
 
 async def create_task(db: Session, data: TaskCreate, user: User) -> Task:
@@ -79,40 +91,86 @@ async def create_task(db: Session, data: TaskCreate, user: User) -> Task:
     return task
 
 
-def get_tasks(
+def get_tasks_page(
     db: Session,
     user: User,
-    skip: int = 0,
-    limit: int = 20,
-    is_completed: bool | None = None,
-    category_id: int | None = None,
-    sort_by: str | None = None,
-) -> list[Task]:
+    page: int,
+    per_page: int,
+    is_completed: bool | None,
+    category_id: int | None,
+    priority: TaskPriority | None = None,
+    due_after: datetime | None = None,
+    due_before: datetime | None = None,
+    search: str | None = None,
+    sort_by: str = "created_at",
+    sort_order: str = "asc",
+) -> dict:
     """
-    Возвращает список задач пользователя.
+    Список задач с пагинацией (page\per_page), метаданными и сортировкой.
 
-    Поддерживаются:
-    - пагинация через skip и limit;
-    - фильтр по статусу выполнения;
-    - фильтр по категории;
-    - сортировка по приоритету, сроку или дате создания.
+    Комбинированный эндпоинт: фильтры → поиск → метаданные → сортировка → пагинация.
+
+    Один построенный query используется и для count(), и для выборки —
+    без пересоздания (слайд 13, «двойной запрос к БД»).
     """
+    if sort_by not in ALLOWED_SORT_FIELDS:
+        raise InvalidSortFieldError(
+            f"Поле сортировки «{sort_by}» недопустимо: "
+            f"допустимы {sorted(ALLOWED_SORT_FIELDS)}"
+        )
+
     query = db.query(Task).filter(Task.owner_id == user.id)
 
+    # 1. Фильтрация (каждый параметр добавляет условие WHERE — слайд 3)
     if is_completed is not None:
         query = query.filter(Task.is_completed == is_completed)
-
     if category_id is not None:
         query = query.filter(Task.category_id == category_id)
+    if priority is not None:
+        query = query.filter(Task.priority == priority)
+    if due_after is not None:
+        query = query.filter(Task.due_date >= due_after)
+    if due_before is not None:
+        query = query.filter(Task.due_date <= due_before)
 
+    # 2. Поиск: ILIKE по двум текстовым полям через ИЛИ
+    if search:
+        pattern = f"%{search}%"
+        query = query.filter(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+
+    # 3. Метаданные считаются ПОСЛЕ фильтров и поиска (слайд 13)
+    total = query.count()
+
+    # 4. Сортировка (как в работе №5): CASE для правильного порядка приоритетов.
     if sort_by == "priority":
-        query = query.order_by(Task.priority.desc())
-    elif sort_by == "due_date":
-        query = query.order_by(Task.due_date.asc())
+        # CASE: порядок high → medium → low вместо алфавитного порядка enum-строк.
+        sort_column = case(
+            (Task.priority == TaskPriority.high, 0),
+            (Task.priority == TaskPriority.medium, 1),
+            else_=2,
+        )
     else:
-        query = query.order_by(Task.created_at.desc())
+        sort_column = getattr(Task, sort_by)
+    if sort_order == "desc":
+        sort_column = sort_column.desc()
+    query = query.order_by(sort_column)
 
-    return query.offset(skip).limit(limit).all()
+    # 5. Пагинация: joinedload категории — только на выборке страницы (борьба с N+1)
+    items = (
+        query.options(joinedload(Task.category))
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    total_pages = (total + per_page - 1) // per_page
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": total_pages,
+    }
 
 
 def get_task_by_id(db: Session, task_id: int, user: User) -> Task:
@@ -120,7 +178,8 @@ def get_task_by_id(db: Session, task_id: int, user: User) -> Task:
     Возвращает задачу по её идентификатору.
 
     Ищет только среди задач текущего пользователя.
-    Если задача не найдена, возвращает HTTP 404.
+    Если задача не найдена, возбуждается NotFoundError —
+    обработчик (А.5) вернёт 404 {detail, error_code}.
     """
     task = db.query(Task).filter(
         Task.id == task_id,
@@ -128,12 +187,90 @@ def get_task_by_id(db: Session, task_id: int, user: User) -> Task:
     ).first()
 
     if not task:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found",
-        )
+        raise NotFoundError("Task", task_id)  # 404 {detail, error_code}
 
     return task
+
+
+def get_tasks_stats(db: Session, user: User, category_id: int | None = None) -> dict:
+    """Статистика задач пользователя: суммы, среднее, группировки по приоритету и категории."""
+    base = db.query(Task).filter(Task.owner_id == user.id)
+    if category_id is not None:
+        base = base.filter(Task.category_id == category_id)
+
+    total = base.with_entities(func.count(Task.id)).scalar()               # COUNT
+    completed = base.filter(Task.is_completed.is_(True)).count()
+    agg = base.with_entities(
+        func.coalesce(func.sum(Task.estimated_minutes), 0).label("planned"),
+        func.coalesce(func.sum(Task.actual_minutes), 0).label("actual"),
+        func.avg(Task.actual_minutes).label("avg_actual"),                 # AVG
+    ).first()
+
+    by_priority = base.with_entities(Task.priority, func.count(Task.id)).group_by(Task.priority).all()
+    by_category = (
+        base.join(Category, Task.category_id == Category.id, isouter=True)
+        .with_entities(Category.name, func.count(Task.id).label("cnt"))
+        .group_by(Category.name)
+        .all()
+    )
+
+    return {
+        "total_tasks": total,
+        "completed_tasks": completed,
+        "active_tasks": total - completed,
+        "completion_rate": round(completed / total, 4) if total else 0.0,
+        "planned_minutes": agg.planned,
+        "actual_minutes": agg.actual,
+        "avg_actual_minutes": agg.avg_actual,
+        "by_priority": [{"priority": p.value, "count": c} for p, c in by_priority],
+        "by_category": [{"name": n, "count": c} for n, c in by_category],
+    }
+
+
+def _format_month(value) -> str:
+    """SQLite strftime уже даёт строку «ГГГГ-ММ»; PostgreSQL date_trunc — datetime."""
+    if isinstance(value, str):
+        return value
+    return value.strftime("%Y-%m")
+
+
+def get_completed_by_month(db: Session, user: User) -> list[dict]:
+    """Отчёт «выполнено по месяцам» (PostgreSQL date_trunc).
+
+    Для тестов на SQLite применять ветвление по диалекту:
+    PostgreSQL: func.date_trunc('month', Task.completed_at);
+    SQLite: func.strftime('%Y-%m', Task.completed_at).
+    """
+    if db.bind.dialect.name == "sqlite":
+        month = func.strftime("%Y-%m", Task.completed_at).label("month")
+    else:
+        month = func.date_trunc("month", Task.completed_at).label("month")
+    rows = (
+        db.query(month, func.count(Task.id).label("completed"))
+        .filter(Task.owner_id == user.id, Task.is_completed.is_(True))
+        .group_by(month)
+        .order_by(month)
+        .all()
+    )
+    return [{"month": _format_month(r.month), "completed": r.completed} for r in rows]
+
+
+def get_top_categories(db: Session, user: User, limit: int = 5) -> list[dict]:
+    """Отчёт «топ-N категорий» по числу задач и суммарным фактическим затратам."""
+    rows = (
+        db.query(
+            Category.name.label("name"),
+            func.count(Task.id).label("tasks"),
+            func.coalesce(func.sum(Task.actual_minutes), 0).label("minutes"),
+        )
+        .join(Task, Task.category_id == Category.id)
+        .filter(Task.owner_id == user.id)
+        .group_by(Category.name)
+        .order_by(func.count(Task.id).desc())
+        .limit(limit)
+        .all()
+    )
+    return [{"name": r.name, "tasks": r.tasks, "minutes": r.minutes} for r in rows]
 
 
 def update_task(

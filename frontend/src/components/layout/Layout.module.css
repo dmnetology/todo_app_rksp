@@ -1,0 +1,28 @@
+/* Layout.module.css */
+.layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.header {
+  background: #1f3a5f;
+  color: white;
+  padding: 1rem 2rem;
+}
+.navLink {
+  color: white;
+  margin-right: 1rem;
+  text-decoration: none;
+}
+.navLink.active {
+  text-decoration: underline;
+}
+.mainContent {
+  flex: 1;
+  padding: 2rem;
+}
+.footer {
+  padding: 1rem 2rem;
+  color: #666;
+  border-top: 1px solid #ddd;
+}

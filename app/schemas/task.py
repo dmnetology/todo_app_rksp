@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.task import TaskPriority
 
+from app.schemas.category import CategoryRead
+
 
 class TaskCreate(BaseModel):
     """
@@ -21,7 +23,7 @@ class TaskCreate(BaseModel):
 
     title: str = Field(min_length=2, max_length=200)
     description: str | None = None
-    category_id: int | None = Field(ge=1, description="ID категории должен быть положительным")
+    category_id: int | None = Field(default=None, ge=1, description="ID категории должен быть положительным")
     priority: TaskPriority = TaskPriority.medium
     due_date: datetime | None = None
     estimated_minutes: int | None = Field(default=None, ge=1, le=1440)
@@ -99,6 +101,7 @@ class TaskRead(BaseModel):
     estimated_minutes: int | None
     actual_minutes: int | None
     category_id: int | None
+    category: CategoryRead | None = None
 
     model_config = {
         "from_attributes": True,
@@ -116,3 +119,39 @@ class TaskEstimateResponse(BaseModel):
 
     predicted_minutes: int
     source: str
+
+
+class PaginatedTasks(BaseModel):
+    """
+    Конверт списка задач: данные + метаданные пагинации.
+
+    Выигрывает от конверта клиент:
+    - строит UI пагинации (total_pages);
+    - знает общее число задач (total) — не «первые 20 из неизвестно скольких».
+    """
+
+    items: list[TaskRead]
+    total: int           # всего задач по фильтру
+    page: int            # текущая страница (с 1)
+    per_page: int        # записей на странице
+    total_pages: int     # всего страниц
+
+
+class PriorityStat(BaseModel):
+    priority: TaskPriority
+    count: int
+
+class CategoryStat(BaseModel):
+    name: str | None
+    count: int
+
+class TasksStats(BaseModel):
+    total_tasks: int
+    completed_tasks: int
+    active_tasks: int
+    completion_rate: float                     # доля выполненных, 0..1
+    planned_minutes: int                       # SUM(estimated)
+    actual_minutes: int                        # SUM(actual)
+    avg_actual_minutes: float | None           # AVG по выполненным
+    by_priority: list[PriorityStat]            # GROUP BY priority
+    by_category: list[CategoryStat]            # GROUP BY категория
