@@ -14,7 +14,7 @@
   margin-right: 1rem;
   text-decoration: none;
 }
-.navLink.active {
+.active {
   text-decoration: underline;
 }
 .mainContent {

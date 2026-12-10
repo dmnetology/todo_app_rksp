@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { authApi } from '../api/auth';
 import { authStorage } from '../utils/authStorage';
+import { useTaskList } from './TaskContext';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
+  const { clear } = useTaskList();
 
   // При монтировании: если пара сохранена — профиль по /auth/me.
   useEffect(() => {
@@ -37,6 +39,7 @@ export function AuthProvider({ children }) {
   function logout() {
     authStorage.removePair();
     setUser(null);
+    clear();
   }
 
   // Роль — для навигации; серверные проверки ролей — основа (задание 1.4).

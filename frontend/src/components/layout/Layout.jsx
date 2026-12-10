@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import styles from './Layout.module.css';
 import { useAuth } from '../../context/AuthContext';
 
@@ -20,15 +20,16 @@ function AuthActions() {
 }
 
 export function Layout({ children }) {
+  const navClass = ({ isActive }) => `${styles.navLink}${isActive ? ` ${styles.active}` : ''}`;
   return (
     <div className={styles.layout}>
       <header className={styles.header}>
         <nav className={styles.nav}>
-          <NavLink to="/" className={styles.navLink}>Главная</NavLink>
-          <NavLink to="/tasks" className={styles.navLink}>Задачи</NavLink>
-          <NavLink to="/categories" className={styles.navLink}>Категории</NavLink>
-          <NavLink to="/dashboard" className={styles.navLink}>Дашборд</NavLink>
-          <NavLink to="/reports/analytics" className={styles.navLink}>Отчёты</NavLink>
+          <NavLink to="/" className={navClass}>Главная</NavLink>
+          <NavLink to="/tasks" className={navClass}>Задачи</NavLink>
+          <NavLink to="/categories" className={navClass}>Категории</NavLink>
+          <NavLink to="/dashboard" className={navClass}>Дашборд</NavLink>
+          <NavLink to="/reports/analytics" className={navClass}>Отчёты</NavLink>
           <AuthActions />
         </nav>
       </header>

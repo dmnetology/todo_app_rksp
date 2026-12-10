@@ -1,7 +1,8 @@
 // utils/apiErrorHandler.js — централизованный разбор ошибок (слайд 13).
 export function describeApiError(error) {
-  if (error.response) {
-    const { status, body } = error;
+  const status = error.status ?? error.response?.status;
+  const body = error.body ?? error.response?.body;
+  if (status) {
     switch (status) {
       case 400: return body?.detail ?? 'Неверные данные';
       case 401: return 'Необходима авторизация';

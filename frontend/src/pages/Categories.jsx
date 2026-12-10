@@ -30,6 +30,18 @@ export default function Categories() {
     }
   }
 
+  async function handleDelete(row) {
+    if (!window.confirm(`Удалить категорию «${row.name}»?`)) return;
+    try {
+      await categoriesApi.delete(row.id);
+      showNotification('Категория удалена', 'success');
+    } catch (err) {
+      showNotification(describeApiError(err), 'error');
+    } finally {
+      reload();
+    }
+  }
+
   return (
     <div>
       <h1>Категории</h1>
@@ -44,12 +56,7 @@ export default function Categories() {
             key: 'actions',
             header: 'Действия',
             render: (row) => (
-              <Button variant="danger" onClick={async () => {
-                if (!window.confirm(`Удалить категорию «${row.name}»?`)) return;
-                await categoriesApi.delete(row.id);
-                showNotification('Категория удалена', 'success');
-                reload();
-              }}>Удалить</Button>
+              <Button variant="danger" onClick={() => handleDelete(row)}>Удалить</Button>
             ),
           },
         ]}
