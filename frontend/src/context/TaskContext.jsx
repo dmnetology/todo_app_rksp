@@ -22,8 +22,13 @@ export function TaskProvider({ children }) {
     }
   }, []);
 
+  const clear = useCallback(() => {
+    setTasks([]);
+    setTotal(0);
+  }, []);
+
   return (
-    <TaskContext.Provider value={{ tasks, total, loading, loadTasks }}>
+    <TaskContext.Provider value={{ tasks, total, loading, loadTasks, clear }}>
       {children}
     </TaskContext.Provider>
   );

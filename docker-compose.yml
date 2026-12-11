@@ -31,6 +31,20 @@ services:
     depends_on:
       - db
 
+  frontend:
+    build: ./frontend
+    container_name: todo_frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules  # защита от перезаписи node_modules хоста
+    networks:
+      - todo_network
+    depends_on:
+      - api
+
 volumes:
   todo_postgres_data:
 

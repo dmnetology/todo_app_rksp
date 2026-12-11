@@ -22,9 +22,9 @@ const Register = lazy(() => import('./pages/Register'));
 function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <NotificationProvider>
-          <TaskProvider>
+      <TaskProvider>
+        <AuthProvider>
+          <NotificationProvider>
             <Layout>
               <Suspense fallback={<div className="page-loading">Загрузка...</div>}>
                 <Routes>
@@ -42,9 +42,9 @@ function App() {
                 </Routes>
               </Suspense>
             </Layout>
-          </TaskProvider>
-        </NotificationProvider>
-      </AuthProvider>
+          </NotificationProvider>
+        </AuthProvider>
+      </TaskProvider>
     </BrowserRouter>
   );
 }

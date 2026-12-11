@@ -1,4 +1,4 @@
-// List.jsx — состояние и эффект; разметка собирает А.3–А.5 (листинги работы №9).
+// List.jsx — состояние и эффект; разметка собирает А.3–А.5.
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTaskList } from '../context/TaskContext';
@@ -18,6 +18,13 @@ const EMPTY_FILTERS = {
   due_after: '',
   due_before: '',
 };
+
+const PRIORITY_LABELS = { high: 'Высокий', medium: 'Средний', low: 'Низкий' };
+
+function formatDate(value) {
+  if (!value) return '—';
+  return new Date(value).toLocaleDateString('ru-RU');
+}
 
 export default function List() {
   const { tasks, loading, loadTasks } = useTaskList();
@@ -51,12 +58,12 @@ export default function List() {
         params.set(key === 'by' ? 'sort_by' : 'sort_order', String(value));
       }
     });
-    setSearchParams(params);
-  }, [filters, sort]);
+    setSearchParams(params, { replace: true });
+  }, [filters, sort, setSearchParams]);
 
   // Эффект загрузки: фильтры, debounce-поиск, пагинация и сортировка.
   useEffect(() => {
-    categoriesApi.getAll().then(setCategories);
+    categoriesApi.getAll().then(setCategories).catch(() => setCategories([]));
   }, []);
 
   useEffect(() => {
@@ -79,7 +86,7 @@ export default function List() {
         setTotalPages(data.total_pages);
       })
       .catch((e) => setError(e.body?.detail ?? 'Нет соединения с сервером'));
-  }, [page, sort, filters, debouncedSearch]);
+  }, [page, sort, debouncedSearch, filters.is_completed, filters.category_id, filters.priority, filters.due_after, filters.due_before]);
 
   // Изменение фильтров или сортировки — сброс пагинации (слайд 6).
   function setFiltersWithReset(next) {
@@ -104,10 +111,18 @@ export default function List() {
     {
       key: 'priority',
       header: <SortableHeader field="priority" title="Приоритет" currentSort={sort} onSort={handleSort} />,
+      render: (row) => PRIORITY_LABELS[row.priority] ?? row.priority,
     },
     { key: 'category', header: 'Категория', render: (row) => (row.category ? row.category.name : '—') },
-    { key: 'title', header: 'Название' },
-    { key: 'due_date', header: 'Срок' },
+    {
+      key: 'title',
+      header: <SortableHeader field="title" title="Название" currentSort={sort} onSort={handleSort} />,
+    },
+    {
+      key: 'due_date',
+      header: <SortableHeader field="due_date" title="Срок" currentSort={sort} onSort={handleSort} />,
+      render: (row) => formatDate(row.due_date),
+    },
     { key: 'is_completed', header: 'Статус', render: (row) => (row.is_completed ? 'Выполнена' : 'Активна') },
   ];
 
@@ -117,7 +132,7 @@ export default function List() {
       <Link to="/tasks/new"><Button>Добавить задачу</Button></Link>
       {error && <div className="error-message">{error}</div>}
       <FiltersPanel filters={filters} categories={categories} onChange={setFiltersWithReset} onReset={resetAll} />
-      <ActiveFilters filters={filters} sort={sort} onRemove={(key) => setFiltersWithReset({ [key]: EMPTY_FILTERS[key] })} onClearAll={resetAll} />
+      <ActiveFilters filters={filters} categories={categories} onRemove={(key) => setFiltersWithReset({ [key]: EMPTY_FILTERS[key] })} onClearAll={resetAll} />
       {loading ? (
         <div className="spinner">Загрузка...</div>
       ) : total === 0 ? (

@@ -4,11 +4,14 @@ import { tasksApi } from '../api/tasks';
 import { categoriesApi } from '../api/categories';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
+import { useNotification } from '../components/notification/NotificationContext';
+import { describeApiError } from '../utils/apiErrorHandler';
 
 export default function TaskForm() {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
+  const showNotification = useNotification();
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -22,7 +25,7 @@ export default function TaskForm() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    categoriesApi.getAll().then(setCategories);
+    categoriesApi.getAll().then(setCategories).catch(() => setCategories([]));
     if (isEdit) {
       tasksApi.getById(id).then((task) =>
         setForm({
@@ -33,7 +36,7 @@ export default function TaskForm() {
           due_date: task.due_date ?? '',
           estimated_minutes: task.estimated_minutes ?? '',
         })
-      );
+      ).catch((e) => setErrors({ general: describeApiError(e) }));
     }
   }, [id, isEdit]);
 
@@ -60,14 +63,15 @@ export default function TaskForm() {
         ...form,
         category_id: form.category_id || null,
         due_date: form.due_date || null,
-        estimated_minutes: form.estimated_minutes || null,
+        estimated_minutes: form.estimated_minutes ? Number(form.estimated_minutes) : null,
       };
       const saved = isEdit
         ? await tasksApi.update(id, payload)
         : await tasksApi.create(payload);
+      showNotification(isEdit ? 'Задача обновлена' : 'Задача создана', 'success');
       navigate(`/tasks/${saved.id}`);
     } catch (err) {
-      setErrors({ general: err.body?.detail ?? 'Ошибка сохранения' });
+      setErrors({ general: describeApiError(err) });
     } finally {
       setLoading(false);
     }
