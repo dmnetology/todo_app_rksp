@@ -99,10 +99,14 @@ Windows: `Copy-Item .env.example .env`, Linux/macOS: `cp .env.example .env`.
 Проверка доступности: `GET http://localhost:8009/health`.
 
 ### 3. Frontend
+Стартует в контейнере, запуск управляется docker compose.
 
+Ручной запуск непосредственно в системе:
+```bash
     cd frontend
     npm install
     npm run dev
+```
 
 Приложение: http://localhost:5173. Адрес API задан в `frontend/src/api/client.js`
 (по умолчанию `http://localhost:8009`).
